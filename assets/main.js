@@ -58,7 +58,7 @@ document.querySelectorAll('[data-open],[data-cite]').forEach(el=>el.addEventList
     box.textContent=document.getElementById('ref-'+key).content.textContent;
     $('.download').href=el.href;
     statusBox.textContent='';
-    $('#dialog-title').textContent='BibTeX · '+document.getElementById(key).querySelector('.venue').textContent;
+    $('#dialog-title').textContent='BibTeX · '+document.getElementById(key).querySelector('.venue, .inline-tag').textContent;
     openWindow(false);
   }
 }));
