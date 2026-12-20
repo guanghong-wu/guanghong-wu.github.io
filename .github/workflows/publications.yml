@@ -1,0 +1,68 @@
+name: Update academic publications
+on:
+  schedule:
+    - cron: '37 23 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: academic-publications
+  cancel-in-progress: false
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  synchronize:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Check author identity, accepted papers and publication metadata
+        run: python3 .github/academic/discover.py
+      - name: Commit only validated bilingual pages and citations
+        id: save
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- index.html zh.html 'assets/*.bib'
+          if git diff --cached --quiet; then
+            echo 'No new public records.'
+            exit 0
+          fi
+          git -c core.whitespace=cr-at-eol diff --cached --check
+          git diff --cached --name-only | grep -Fx index.html
+          git diff --cached --name-only | grep -Fx zh.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update verified academic publications and citations"
+          git push origin HEAD:main
+          echo 'updated=true' >> "$GITHUB_OUTPUT"
+      - name: Publish the current main branch and verify both languages
+        if: steps.save.outputs.updated == 'true' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --jq '.status'
+          rev=$(git rev-parse HEAD)
+          for attempt in {1..24}; do
+            sleep 10
+            state=$(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq '.commit + " " + .status')
+            echo "$state"
+            if [[ "$state" == "$rev built" ]]; then
+              base="https://guanghong-wu.github.io"
+              verified=1
+              for page in index.html zh.html assets/*.bib; do
+                if ! curl --fail --silent --show-error --max-time 20 "$base/$page?v=$rev" | cmp -s - "$page"; then
+                  verified=0
+                  break
+                fi
+              done
+              if [[ "$verified" == 1 ]]; then echo 'Both pages and all citations verified.'; exit 0; fi
+            fi
+          done
+          exit 1
